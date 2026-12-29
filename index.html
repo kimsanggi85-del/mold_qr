@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>금형 QR 통합관리 | 태진다이텍</title>
+<title>금형 QR 통합관리 v1.1 | 태진다이텍</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
@@ -265,7 +265,7 @@ header{
 
   <div id="result"></div>
 
-  <div class="foot">태진다이텍 품질관리팀 · v1.0</div>
+  <div class="foot">태진다이텍 품질관리팀 · v1.1</div>
 </div>
 
 <!-- 시트 -->
@@ -814,31 +814,41 @@ async function saveWash(){
   const dt=$('#w_dt').value, shot=Number($('#w_shot').value)||0;
   if(!dt){ toast('세척일을 입력하세요','err'); return; }
   try{
-    const kv = await api('kv_store?key=eq.mold_wash_v1&select=value').then(r=>r.json());
-    const W = kv[0]?.value || {base:{}, hist:[]};
-    const prev = W.base?.[M.pn]?.타발수 || 0;
-    W.hist = W.hist||[]; W.base = W.base||{};
-    W.hist.push({
-      id:Date.now(), 구분:'현장 QR 세척', 품번:M.pn, 금형번호:M.mn,
+    const rec = {
+      id:kvId(), 구분:'현장 QR 세척', 품번:M.pn, 금형번호:M.mn,
       세척일:dt, 실시자:ST.user, 타발수:shot, 기준타발수:shot,
-      사용타발수:Math.max(0, shot-prev), 판정:$('#w_jd').value,
+      사용타발수:0, 판정:$('#w_jd').value,
       방청유:$('#w_oil').value, 특이:$('#w_note').value||'', 생산완료일:dt
+    };
+    await kvEdit('mold_wash_v1', v=>{
+      const W = v || {base:{}, hist:[]};
+      W.hist = W.hist||[]; W.base = W.base||{};
+      rec.사용타발수 = Math.max(0, shot-(W.base[M.pn]?.타발수||0));
+      if(!W.hist.some(h=>h.id===rec.id)) W.hist.push(rec);
+      W.base[M.pn] = {일자:dt, 타발수:shot};
+      return W;
     });
-    W.base[M.pn] = {일자:dt, 타발수:shot};
-    const r = await api('kv_store?key=eq.mold_wash_v1', {method:'PATCH', headers:{Prefer:'return=minimal'},
-      body:JSON.stringify({value:W, updated_at:new Date().toISOString()})});
-    if(!r.ok) throw 0;
     closeSheet(); toast('세척 등록 완료'); load(M.mn);
   }catch(e){ toast('저장 실패 — 다시 시도하세요','err'); }
 }
 
-/* kv_store 안전 저장 — 행이 없으면 새로 만든다 */
-async function kvSave(key, value){
-  const cur = await api(`kv_store?key=eq.${key}&select=key`).then(r=>r.json()).catch(()=>[]);
-  const body = JSON.stringify(cur.length ? {value, updated_at:new Date().toISOString()}
-                                         : {key, value, updated_at:new Date().toISOString()});
-  return api(cur.length ? `kv_store?key=eq.${key}` : 'kv_store',
-             {method: cur.length ? 'PATCH' : 'POST', headers:{Prefer:'return=minimal'}, body});
+/* 여러 기기가 함께 쓰는 문서(kv_store) 고치기 — 최신본을 읽어 고치고, 그 사이 다른 기기가 저장했으면(저장 시각이 다름) 다시 읽어 고친다.
+   읽지 못했을 때는 저장하지 않는다 (빈 문서로 덮어쓰지 않게) */
+const kvId = () => Date.now()*1000+Math.floor(Math.random()*1000);
+async function kvEdit(key, edit){
+  for(let n=0; n<10; n++){
+    const g = await api(`kv_store?key=eq.${key}&select=value,updated_at`, {cache:'no-store'});
+    if(!g.ok) throw 0;
+    const row = (await g.json())[0], value = edit(row ? row.value : null);
+    const at = row && (row.updated_at ? 'eq.'+encodeURIComponent(row.updated_at) : 'is.null');
+    const r = await api(row ? `kv_store?key=eq.${key}&updated_at=${at}&select=key` : 'kv_store?select=key',
+      {method:row?'PATCH':'POST', headers:{Prefer:'return=representation'},
+       body:JSON.stringify({...(row?{}:{key}), value, updated_at:new Date().toISOString()})});
+    if(r.ok && (await r.json()).length) return;
+    if(!r.ok && r.status!==409) throw 0;
+    await new Promise(f=>setTimeout(f, 100+Math.random()*400));
+  }
+  throw 0;
 }
 
 async function saveCheck(){
@@ -849,19 +859,20 @@ async function saveCheck(){
     .map(b=>({부위:`${PITEMS[+b.dataset.i][0]} ${PITEMS[+b.dataset.i][1]}`, 결과:b.dataset.v}));
   const ng = 항목.filter(x=>x.결과!=='양호');
   try{
-    const kv = await api('kv_store?key=eq.mold_periodic_v1&select=value').then(r=>r.json()).catch(()=>[]);
-    const K = kv[0]?.value; if(!K){ toast('정기점검 대장을 불러오지 못했습니다','err'); return; }
-    K.hist = K.hist||[];
-    K.hist.push({
-      id:Date.now(), 품번:M.pkey||M.pn, 금형번호:M.per?.금형번호||M.mn||'', 고객사:M.per?.고객사||'',
+    const rec = {
+      id:kvId(), 품번:M.pkey||M.pn, 금형번호:M.per?.금형번호||M.mn||'', 고객사:M.per?.고객사||'',
       등급:C.grade||'', 점검일:dt, 점검자:$('#c_by').value||ST.user,
       타발수:Number($('#c_shot').value)||0,
       판정: ng.length?'불합격':'합격',
       항목, 불량: ng.map(x=>x.부위).join(', '),
       연마:'', 조치:$('#c_fix').value||'', 특이:$('#c_note').value||''
+    };
+    await kvEdit('mold_periodic_v1', K=>{
+      if(!K) throw 0;                                    // 정기점검 대장이 없으면 새로 만들지 않음
+      K.hist = K.hist||[];
+      if(!K.hist.some(h=>h.id===rec.id)) K.hist.push(rec);
+      return K;
     });
-    const r = await kvSave('mold_periodic_v1', K);
-    if(!r.ok) throw 0;
     closeSheet();
     toast(`정기점검 등록 완료 — 다음 ${addMonths(dt, C.mon)}`);
     load(M.mn);
