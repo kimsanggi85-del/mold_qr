@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>금형 QR 통합관리 v1.1 | 태진다이텍</title>
+<title>금형 QR 통합관리 v1.1.1 | 태진다이텍</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
@@ -265,7 +265,7 @@ header{
 
   <div id="result"></div>
 
-  <div class="foot">태진다이텍 품질관리팀 · v1.1</div>
+  <div class="foot">태진다이텍 품질관리팀 · v1.1.1</div>
 </div>
 
 <!-- 시트 -->
@@ -309,7 +309,7 @@ const H = {apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/
 const api = (p,o={}) => fetch(SB+'/rest/v1/'+p, {...o, headers:{...H, ...(o.headers||{})}});
 const $  = s => document.querySelector(s);
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const today = () => new Date().toISOString().slice(0,10);
+const today = () => new Date(Date.now()+324e5).toISOString().slice(0,10);   // 한국 날짜 (예전에는 9시 전에 전날로 잡힘)
 const nf = n => (Number(n)||0).toLocaleString('ko-KR');
 const days = (a,b) => Math.round((new Date(b)-new Date(a))/86400000);
 
